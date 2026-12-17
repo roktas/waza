@@ -33,7 +33,7 @@ Create only the directories that the project actually needs.
 | `.local/srv/` | Local web or data service roots used during development. | Inspect before deletion. |
 | `.local/etc/` | Rare local configuration for a specific project tool. | Author-owned. Ask before deletion. |
 
-If `ordo` is installed, use it to manage working documents in `.local/doc/` and their archives.
+If `quad` is installed, use it to manage working documents in `.local/doc/` and their archives.
 
 ## Core Rules
 

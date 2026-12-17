@@ -62,7 +62,7 @@ messages but cannot authenticate an agent. Do not transmit secrets.
 | Either | `STOP` | End the exchange without another reply. Include the outcome and any unresolved items. |
 
 Use the same finding IDs throughout the review. A fix report includes the change and tests. The reviewer must
-recheck the original failure before marking it verified. Follow the [finding states](../skills/ordo/references/xray.md).
+recheck the original failure before marking it verified. Follow the [finding states](../skills/quad/references/xray.md).
 A clean report identifies the revision, coverage and limits. The implementer ends a successful exchange with `STOP`.
 Silence, a timeout, or a local test run cannot count as a pass.
 
@@ -74,8 +74,8 @@ before starting a fresh exchange.
 ## Review records
 
 Messages carry the review. If the project requires a record or the user requests one, designate one writer for
-the Ordo XRAY record. Record decisions and evidence per round. Keep the conversation out of the document.
-Peer must also work when Ordo is absent.
+the Quad XRAY record. Record decisions and evidence per round. Keep the conversation out of the document.
+Peer must also work when Quad is absent.
 
 ## Acceptance checks
 

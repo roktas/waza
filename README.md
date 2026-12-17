@@ -6,10 +6,13 @@ Each skill works on its own.
 | Skill | When to use it | Example request |
 | --- | --- | --- |
 | [LFHS](skills/lfhs/SKILL.md) | Choose where to put local tools, build output, caches, and working files under `.local/`. | Use LFHS to separate disposable test output from the logs I want to keep. |
-| [Ordo](skills/ordo/SKILL.md) | Find and maintain review findings, plans, handoffs, specifications, and other project records across sessions. | Use Ordo to check the open review findings against the current revision. |
+| [Quad](skills/quad/SKILL.md) | Find and maintain review findings, plans, handoffs, specifications, and other project records across sessions. | Use Quad to check the open review findings against the current revision. |
+
+Quad uses four-letter codes for project records. For example, `XRAY` tracks review findings,
+`PLAN` orders implementation steps, and `HOFF` helps another agent resume work.
 
 [Peer](doc/spec.md) is a draft protocol for agents that work together through Rex. It has no installable skill yet.
-Neither LFHS nor Ordo requires Rex.
+Neither LFHS nor Quad requires Rex.
 
 ## Install
 
@@ -23,7 +26,7 @@ use `https://github.com/roktas/waza` as the plugin source. The [manifest](plugin
 > Use the installation commands in the README. Verify that Codex can discover both skills
 > and report their paths. Leave my global configuration unchanged.
 
-For a single skill, replace “both skills” with “only Ordo” and ask the agent to verify only that skill.
+For a single skill, replace “both skills” with “only Quad” and ask the agent to verify only that skill.
 
 ### Use the Skills CLI
 
@@ -36,10 +39,10 @@ Install all Waza skills for this project.
 npx skills add roktas/waza --agent codex --project --skill '*' --yes
 ```
 
-Install only Ordo or only LFHS.
+Install only Quad or only LFHS.
 
 ```sh
-npx skills add roktas/waza --agent codex --project --skill ordo --yes
+npx skills add roktas/waza --agent codex --project --skill quad --yes
 npx skills add roktas/waza --agent codex --project --skill lfhs --yes
 ```
 

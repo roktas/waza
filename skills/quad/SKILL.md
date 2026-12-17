@@ -1,5 +1,5 @@
 ---
-name: ordo
+name: quad
 description: >-
   Discover and maintain project working documents across agents and sessions. Use for repository reviews, audits,
   re-reviews, fixes to recorded findings, implementation plans, TODOs, handoffs, specifications, dictionaries, and
@@ -7,8 +7,9 @@ description: >-
   an approach, a code fragment, or current progress alone needs no file.
 ---
 
-# Ordo
+# Quad
 
+Quad gives each type of project record a four-letter code.
 Choose the record by the user's intent. Keep each fact in one place and refer to it from other records.
 
 ## Discovery
@@ -31,7 +32,7 @@ convention. Otherwise answer in chat. Suggest a record if the work needs to surv
 
 Treat these signs as evidence that the project uses the whole family, even for a kind it never used before.
 
-- The project explicitly adopts Ordo, or an archive name follows the convention below. An archived PLAN alone suffices
+- The project explicitly adopts Quad, or an archive name follows the convention below. An archived PLAN alone suffices
   to start a new XRAY for a review. Leave the archive intact.
 - An XRAY or HOFF serves its expected purpose, even without frontmatter. Ignore rules that name several kinds including
   XRAY or HOFF also show deliberate use.
@@ -49,7 +50,7 @@ alone never authorizes a migration, a rewrite, or a change to Git tracking.
 - **New local records.** If `.local/` exists, use `.local/doc/plan.md` and equivalent lowercase names in the same directory.
   Otherwise use `PLAN.md` and equivalent uppercase names in the root. Never create `.local/` to select a layout. Keep
   every root record in one file.
-- **Existing records.** Preserve their paths. If local Ordo use is evident under `.local/` and an untracked uppercase
+- **Existing records.** Preserve their paths. If local Quad use is evident under `.local/` and an untracked uppercase
   record remains at the root, report the mixed layout and ask before moving or reorganizing files. A root move always
   needs an explicit request or approval. Update affected links with an approved move.
 - **Git.** Keep volatile records and archives ignored. Permanent records default to ignored. If the project tracks

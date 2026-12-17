@@ -1,0 +1,4 @@
+interface:
+  display_name: "Quad"
+  short_description: "Keep project working documents current across sessions"
+  default_prompt: "Use $quad to find the current project records and update them as work progresses."
