@@ -1,0 +1,4 @@
+interface:
+  display_name: "LFHS"
+  short_description: "Organize ignored project files under .local/"
+  default_prompt: "Use $lfhs to choose where this project's local development files belong."
