@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
   "name": "waza",
   "displayName": "Waza",
-  "description": "Organize local development files and keep project records current across agent sessions.",
+  "description": "Organize local files, prepare releases by rewriting Git history, and maintain project records across agent sessions.",
   "repository": "https://github.com/roktas/waza",
   "license": "AGPL-3.0-only"
 }

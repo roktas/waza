@@ -1,0 +1,423 @@
+#!/usr/bin/env bash
+
+set -Eeuo pipefail
+[[ -z ${TRACE:-} ]] || set -x
+unset CDPATH
+
+readonly SELF=${0##*/}
+
+abort() {
+	local message=$1
+	local status=${2:-1}
+
+	warn "E: $message"
+	exit "$status"
+}
+
+warn() {
+	printf '%s\n' "$*" >&2
+}
+
+# ------------------------------------------------------------------------------------------------------------------------
+# Helpers
+# ------------------------------------------------------------------------------------------------------------------------
+
+capture_local_config() {
+	local config_file=$1
+
+	local key
+	local value
+	local -a keys=(
+		commit.gpgsign
+		gpg.format
+		tag.gpgsign
+		user.email
+		user.name
+		user.signingkey
+	)
+
+	: >"$config_file"
+	for key in "${keys[@]}"; do
+		if value=$(git config --local --get "$key" 2>/dev/null); then
+			printf '%s\t%s\n' "$key" "$value" >>"$config_file"
+		fi
+	done
+}
+
+capture_remotes() {
+	local remotes_file=$1
+
+	local name
+	local push_url
+	local url
+	local -a names
+
+	: >"$remotes_file"
+	mapfile -t names < <(git remote)
+	for name in "${names[@]}"; do
+		url=$(git remote get-url "$name")
+		push_url=$(git remote get-url --push "$name" 2>/dev/null || true)
+		printf '%s\t%s\t%s\n' "$name" "$url" "$push_url" >>"$remotes_file"
+	done
+}
+
+capture_tracked_files() {
+	local filelist=$1
+
+	local count=0
+	local path
+
+	: >"$filelist"
+	while IFS= read -r -d '' path; do
+		[[ -e $path || -L $path ]] || continue
+		printf '%s\0' "$path" >>"$filelist"
+		((count += 1))
+	done < <(git ls-tree --full-tree -r -z --name-only HEAD)
+
+	printf '%s\n' "$count"
+}
+
+default_branch() {
+	local remote=$1
+
+	local branch
+	local ref
+
+	if ref=$(git symbolic-ref --quiet --short "refs/remotes/$remote/HEAD" 2>/dev/null); then
+		printf '%s\n' "${ref#"$remote"/}"
+		return
+	fi
+
+	if branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null); then
+		printf '%s\n' "$branch"
+		return
+	fi
+
+	if git remote get-url "$remote" &>/dev/null; then
+		branch=$(
+			git ls-remote --symref "$remote" HEAD 2>/dev/null |
+				awk '/^ref: refs\/heads\// { sub("^ref: refs/heads/", "", $2); print $2; exit }'
+		)
+		if [[ -n $branch ]]; then
+			printf '%s\n' "$branch"
+			return
+		fi
+	fi
+
+	printf '%s\n' main
+}
+
+default_root_message() {
+	local message
+
+	message=$(git rev-list --max-parents=0 --format='%s' --no-commit-header HEAD 2>/dev/null | head -n 1 || true)
+	printf '%s\n' "${message:-chore: initial commit}"
+}
+
+ensure_clean_worktree() {
+	git rev-parse --verify HEAD &>/dev/null || abort "repository has no commits"
+	git diff --quiet || abort "working tree has uncommitted changes to tracked files"
+	git diff --cached --quiet || abort "index has staged changes"
+}
+
+ensure_no_submodules() {
+	if git ls-tree --full-tree -r HEAD | awk '$1 == "160000" { found = 1; exit } END { exit !found }'; then
+		abort "repository contains submodules; reset submodule repositories manually"
+	fi
+}
+
+purge_remote_branches() {
+	local remote=$1
+	local keep_branch=$2
+
+	local branch
+	local -a branches
+
+	mapfile -t branches < <(
+		git ls-remote --heads "$remote" |
+			awk '{ sub("^refs/heads/", "", $2); print $2 }'
+	)
+
+	for branch in "${branches[@]}"; do
+		[[ -n $branch && $branch != "$keep_branch" ]] || continue
+		warn "deleting remote branch: $remote/$branch"
+		git push "$remote" --delete "$branch"
+	done
+}
+
+restore_local_config() {
+	local config_file=$1
+
+	local key
+	local value
+
+	while IFS=$'\t' read -r key value; do
+		[[ -n $key ]] || continue
+		git config --local "$key" "$value"
+	done <"$config_file"
+}
+
+restore_remotes() {
+	local remotes_file=$1
+
+	local name
+	local push_url
+	local url
+
+	while IFS=$'\t' read -r name url push_url; do
+		[[ -n $name ]] || continue
+		git remote add "$name" "$url"
+		if [[ -n $push_url && $push_url != "$url" ]]; then
+			git remote set-url --push "$name" "$push_url"
+		fi
+	done <"$remotes_file"
+}
+
+# ------------------------------------------------------------------------------------------------------------------------
+# Commands
+# ------------------------------------------------------------------------------------------------------------------------
+
+command.full() (
+	local branch=$1
+	local remote=$2
+	local message=$3
+	local do_push=$4
+	local purge_branches=$5
+	local dry_run=$6
+
+	local backup=""
+	local committed=0
+	local config_file
+	local file_count
+	local filelist
+	local gitinfo
+	local remote_url=""
+	local remotes_file
+	local tempdir
+
+	[[ -d .git ]] || abort "full reset requires a primary checkout with a .git directory"
+	ensure_no_submodules
+
+	if [[ -z $message ]]; then
+		message=$(default_root_message)
+	fi
+
+	remote_url=$(git remote get-url "$remote" 2>/dev/null || true)
+	if [[ $do_push = 1 && -z $remote_url ]]; then
+		abort "remote not found: $remote"
+	fi
+
+	tempdir=$(mktemp -d "${TMPDIR:-/tmp}/git-mint.XXXXXXXX") || exit
+	trap 'status=$?; if [[ $committed = 0 && -n ${backup:-} && -d $backup ]]; then rm -rf -- .git; mv -- "$backup" .git; fi; rm -rf -- "$tempdir" || :; [[ -z ${backup:-} ]] || rm -rf -- "$backup" || :; exit "$status"' EXIT
+	trap 'exit 129' HUP
+	trap 'exit 130' INT
+	trap 'exit 131' QUIT
+	trap 'exit 143' TERM
+
+	config_file=$tempdir/config
+	filelist=$tempdir/filelist
+	gitinfo=$tempdir/info
+	remotes_file=$tempdir/remotes
+
+	file_count=$(capture_tracked_files "$filelist")
+	capture_local_config "$config_file"
+	capture_remotes "$remotes_file"
+
+	if [[ $dry_run = 1 ]]; then
+		printf 'mode: full\n'
+		printf 'branch: %s\n' "$branch"
+		printf 'remote: %s (%s)\n' "$remote" "${remote_url:-none}"
+		printf 'message: %s\n' "$message"
+		printf 'tracked_files: %s\n' "$file_count"
+		printf 'push: %s\n' "$do_push"
+		printf 'purge_branches: %s\n' "$purge_branches"
+		return
+	fi
+
+	if [[ -d .git/info ]]; then
+		cp -a .git/info "$gitinfo"
+	fi
+	backup=$(mktemp -d ".git-mint-backup.XXXXXXXX") || exit
+	rmdir "$backup"
+	mv -- .git "$backup"
+
+	git init --quiet --initial-branch="$branch"
+	if [[ -d $gitinfo ]]; then
+		rm -rf -- .git/info
+		cp -a "$gitinfo" .git/info
+	fi
+	restore_local_config "$config_file"
+	restore_remotes "$remotes_file"
+
+	if [[ -s $filelist ]]; then
+		git add --force --pathspec-from-file="$filelist" --pathspec-file-nul
+		git commit --no-verify -m "$message"
+	else
+		git commit --allow-empty --no-verify -m "$message"
+	fi
+
+	committed=1
+	rm -rf -- "$backup"
+	backup=""
+
+	if [[ $do_push = 1 ]]; then
+		git push --force --set-upstream "$remote" "$branch"
+		if [[ $purge_branches = 1 ]]; then
+			purge_remote_branches "$remote" "$branch"
+		fi
+	fi
+)
+
+command.squash() {
+	local after=$1
+	local branch=$2
+	local remote=$3
+	local message=$4
+	local do_push=$5
+	local purge_branches=$6
+	local dry_run=$7
+
+	local after_sha
+	local commit_count
+	local remote_url=""
+
+	[[ -n $message ]] || abort "--after requires --message"
+	after_sha=$(git rev-parse --verify "${after}^{commit}" 2>/dev/null) || abort "commit not found: $after"
+	git merge-base --is-ancestor "$after_sha" HEAD || abort "ref is not an ancestor of HEAD: $after"
+
+	commit_count=$(git rev-list --count "${after_sha}..HEAD")
+	((commit_count > 0)) || abort "no commits after $after"
+	if git diff --quiet "$after_sha" HEAD; then
+		abort "no tree changes after $after"
+	fi
+
+	remote_url=$(git remote get-url "$remote" 2>/dev/null || true)
+	if [[ $do_push = 1 && -z $remote_url ]]; then
+		abort "remote not found: $remote"
+	fi
+
+	if [[ $dry_run = 1 ]]; then
+		printf 'mode: squash\n'
+		printf 'after: %s (%s)\n' "$after" "${after_sha:0:7}"
+		printf 'commits_to_squash: %s\n' "$commit_count"
+		printf 'branch: %s\n' "$branch"
+		printf 'remote: %s (%s)\n' "$remote" "${remote_url:-none}"
+		printf 'message: %s\n' "$message"
+		printf 'push: %s\n' "$do_push"
+		printf 'purge_branches: %s\n' "$purge_branches"
+		return
+	fi
+
+	git checkout -B "$branch" HEAD
+	git reset --soft "$after_sha"
+	git commit --no-verify -m "$message"
+
+	if [[ $do_push = 1 ]]; then
+		git push --force --set-upstream "$remote" "$branch"
+		if [[ $purge_branches = 1 ]]; then
+			purge_remote_branches "$remote" "$branch"
+		fi
+	fi
+}
+
+# ------------------------------------------------------------------------------------------------------------------------
+# Main
+# ------------------------------------------------------------------------------------------------------------------------
+
+usage() {
+	cat >&2 <<EOF
+usage: $SELF [options]
+
+Reset a repository to a fresh initial commit, or squash all commits after a preserved ref.
+
+options:
+  --after <ref>       preserve history through <ref> and squash later commits into one commit
+  -b, --branch <name> target branch name (default: remote HEAD or current branch)
+  --dry-run           print the planned action without modifying the repository
+  -h, --help          show this help message
+  -m, --message <msg> commit message (required with --after; defaults to root commit subject)
+  --purge-branches    delete remote branches other than the target branch (requires --push)
+  --push              force-push the target branch to the remote
+  -r, --remote <name> remote name (default: origin)
+EOF
+}
+
+main() {
+	local after=""
+	local branch=""
+	local do_push=0
+	local dry_run=0
+	local message=""
+	local purge_branches=0
+	local remote=origin
+	local root
+
+	while (($# > 0)); do
+		case $1 in
+		--after)
+			(($# >= 2)) || abort "--after requires a value" 2
+			after=$2
+			shift 2
+			;;
+		-b | --branch)
+			(($# >= 2)) || abort "$1 requires a value" 2
+			branch=$2
+			shift 2
+			;;
+		--dry-run)
+			dry_run=1
+			shift
+			;;
+		-h | --help)
+			usage
+			exit 0
+			;;
+		-m | --message)
+			(($# >= 2)) || abort "$1 requires a value" 2
+			message=$2
+			shift 2
+			;;
+		--purge-branches)
+			purge_branches=1
+			shift
+			;;
+		--push)
+			do_push=1
+			shift
+			;;
+		-r | --remote)
+			(($# >= 2)) || abort "$1 requires a value" 2
+			remote=$2
+			shift 2
+			;;
+		--)
+			shift
+			(($# == 0)) || abort "unexpected positional arguments: $*" 2
+			;;
+		*)
+			abort "unknown option: $1" 2
+			;;
+		esac
+	done
+
+	if [[ $purge_branches = 1 && $do_push = 0 ]]; then
+		abort "--purge-branches requires --push" 2
+	fi
+
+	root=$(git rev-parse --show-toplevel 2>/dev/null) || abort "not a Git repository"
+	cd -- "$root"
+
+	ensure_clean_worktree
+
+	if [[ -z $branch ]]; then
+		branch=$(default_branch "$remote")
+	fi
+
+	if [[ -n $after ]]; then
+		command.squash "$after" "$branch" "$remote" "$message" "$do_push" "$purge_branches" "$dry_run"
+	else
+		command.full "$branch" "$remote" "$message" "$do_push" "$purge_branches" "$dry_run"
+	fi
+}
+
+main "$@"

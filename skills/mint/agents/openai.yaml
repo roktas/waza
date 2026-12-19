@@ -1,0 +1,6 @@
+interface:
+  display_name: "Mint"
+  short_description: "Prepare a clean release by rewriting project history"
+  default_prompt: "Use $mint to plan a clean release for this project."
+policy:
+  allow_implicit_invocation: false
