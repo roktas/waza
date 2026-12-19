@@ -34,11 +34,18 @@ ordinary language or name a mode. The suffix sets the role of the agent you ask.
 The default is `+` for review, consultation, and handoff. Use `-` to reverse the roles. Discussion always uses `=` for
 equal roles. For example, `$peer handoff- from Claude` asks your agent to take over Claude's task.
 
-Peer recognizes Codex, Claude, Gemini, and OpenCode. It can start a named client once if it finds no match in the
-current Rex session. If several agents qualify, choose one. Both agents must accept the terms before work starts. Use
-dedicated terminals. Peer sends a notice automatically only when it can verify a ready, empty prompt. It recognizes a
-limited set of Codex and Claude prompts. For other layouts, ask the recipient to check Peer status and receive the
-pending message. Use the same procedure after a missed notice or a loss of context.
+Peer recognizes Codex, Claude, Antigravity CLI, Gemini CLI, and OpenCode. It can start a named client once if
+it finds no match in the current Rex session. If several agents qualify, choose one. Both agents must accept
+the terms before work starts.
+
+For example, `$peer review- Gemini HEAD` asks Antigravity CLI to review your latest commit. You can also use
+`Antigravity` or `agy`. All three names start `agy` if needed. The name `Gemini` also matches a running Gemini CLI.
+Use `agy` to select only Antigravity CLI.
+
+Use dedicated terminals. Peer sends a notice automatically only when it can verify a ready, empty prompt.
+It recognizes a limited set of Codex, Claude, and Antigravity CLI prompts. If a client asks you to trust a folder,
+decide in that terminal. After a missed notice, a change of layout, or a loss of context, ask the recipient to
+check Peer status and receive the pending message.
 
 The [Lua relay](skills/peer/scripts/relay.lua) runs with `rex do`. It uses `/usr/bin/perl` with `Fcntl` and
 `Digest::SHA` for local file operations and Git to resolve `HEAD`. Both terminals must share the same private runtime

@@ -65,10 +65,13 @@ Claude what it recommends” means `consult+`. A suggestion to consult never tra
 Read the relevant mode in [Actions](references/actions.md) for its inputs and completion rule. Use `custom` only if no
 mode fits. The relay defaults to five rounds and 600 seconds per reply.
 
-Use `agent` for a named client or `block` for a full Rex block ID. Supported client names are `codex`, `claude`,
-`gemini`, and `opencode`. A named client can start once if absent. For discovery alone use `{"op":"select"}`. On
-`need_agent`, ask which client to use. On `choose`, show the eligible candidates and let the user choose. Repeat `start`
-with `block` and the original candidate object in `choice`. Never replace a missing explicit target.
+Use `agent` for a named client or `block` for a full Rex block ID. Use `codex`, `claude`, `antigravity`, `agy`, `gemini`,
+or `opencode`. A named client can start once if absent. For Antigravity CLI use `antigravity` or `agy`. A request for
+Gemini also matches a running Gemini CLI. All three names launch `agy`. Never answer a folder trust prompt.
+
+For discovery alone use `{"op":"select"}`. On `need_agent`, ask which client to use. On `choose`, show the eligible
+candidates and let the user choose. Repeat `start` with `block` and the original candidate object in `choice`. Never
+replace a missing explicit target.
 
 ## Work one turn at a time
 

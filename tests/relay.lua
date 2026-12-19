@@ -23,6 +23,7 @@ local me = pane(1, "codex")
 local other = pane(2, "codex", "there")
 local near = pane(3, "codex")
 local busy = pane(4, "claude")
+local agy = pane(10, "antigravity")
 busy.records[1].state = "working"
 local blocks = { me, other, near, busy }
 os.getenv = function(key)
@@ -32,7 +33,7 @@ os.getenv = function(key)
 end
 
 local function exec(args, opts)
-    if args[1] == "/usr/bin/which" then return { ok = true, stdout = "/bin/codex\n" } end
+    if args[1] == "/usr/bin/which" then return { ok = true, stdout = "/bin/" .. args[2] .. "\n" } end
     return real.exec(args, opts)
 end
 rex = { session_id = "session:local", block_id = me.block_id, exec = exec, json = real.json }
@@ -43,10 +44,11 @@ end
 function rex.call(method, args)
     if method == "session.new_window" then
         local opts = args.layout.block.options
-        assert(#blocks == 1 and opts.command[1] == "/bin/codex" and opts.cwd == "/project")
+        local launched = assert(({ ["/bin/codex"] = other, ["/bin/agy"] = agy })[opts.command[1]])
+        assert(#blocks == 1 and opts.cwd == "/project")
         assert(opts.login == false and opts.shell == "none")
-        blocks[2] = other
-        return { block_ids = { other.block_id } }
+        blocks[2] = launched
+        return { block_ids = { launched.block_id } }
     end
     if method == "session.list_blocks" then return { blocks = blocks } end
     if method == "target.resolve" then
@@ -65,8 +67,9 @@ function rex.call(method, args)
             if method == "com.superlogical.terminal.modes" then
                 return { modes = { { number = 2004, set = true } } }
             end
-            if method == "com.superlogical.terminal.size" then return { rows = 3 } end
+            if method == "com.superlogical.terminal.size" then return { rows = b.vt and 24 or 3, columns = 80 } end
             if method == "com.superlogical.terminal.format" then
+                if b.vt and args.args.format == "vt" then return { content = b.vt } end
                 return { content = args.args.format == "vt" and "\27[2;3H" or "\n" .. screen .. "\n" }
             end
             if method == "com.superlogical.terminal.write" then
@@ -113,6 +116,14 @@ local function suite()
     node.records[1].app = "gemini"
     blocks[#blocks + 1] = node
     assert(select_peer({ agent = "gemini" }).result == "match")
+    blocks[#blocks + 1] = agy
+    assert(select_peer({ agent = "gemini" }).result == "choose")
+    assert(select_peer({ agent = "agy", block = node.block_id }).result == "unavailable")
+    for _, name in ipairs({ "Gemini", "ANTIGRAVITY", "agy" }) do
+        local selected = select_peer({ agent = name, block = agy.block_id })
+        assert(selected.result == "match" and selected.candidates[1].agent == "antigravity")
+    end
+    blocks[#blocks] = nil
     node.process.foreground.user_id = 0
     assert(select_peer({ agent = "gemini" }).result == "missing")
     blocks[#blocks + 1] = near
@@ -195,6 +206,44 @@ local function suite()
         assert(not ok, "Expected rejection")
         return tostring(err)
     end
+
+    -- Rex reports the same cursor position for a hint and a draft with the cursor at the start.
+    local gray, reset = "\27[0m\27[38;5;8m", "\27[0m"
+    local border = gray .. ("─"):rep(80) .. reset
+    local hint = "Auto mode: edits & safe commands auto-approved (shift+tab to cycle)"
+    local function prompt(content)
+        return "\r\n" .. border .. "\r\n\27[0m\27[38;5;12m>" .. reset .. " " .. content
+            .. "\r\n" .. border .. "\r\nstatus\27[3;3H"
+    end
+    blocks = { me }
+    agy.vt = "Loading\27[1;1H"
+    busyRead = function() agy.vt = prompt(gray .. hint .. reset) end
+    local invite = run(me, "start", { mode = "discuss", agent = "Gemini", scope = "storage" })
+    assert(invite.notice == "queued" and blocks[2] == agy)
+    id, seq = invite.id, invite.seq
+    assert(receive(agy).participants.B.agent == "antigravity")
+    send(agy, "ACCEPT")
+    receive(me)
+    local count = #writes
+    agy.vt = prompt(hint)
+    assert(send(me, "REPLY", { text = "proposal" }).notice == "manual" and #writes == count)
+    receive(agy)
+    close(agy, true)
+    receive(me)
+    for _, message in ipairs({
+        "Plan mode: research & plan only",
+        "Accept-edits mode: file edits auto-approved",
+    }) do
+        agy.vt = prompt(gray .. message .. " (shift+tab to cycle)" .. reset)
+        local trial = run(me, "start", { mode = "discuss", agent = "Antigravity", scope = "storage" })
+        assert(trial.notice == "queued")
+        run(me, "halt", { id = trial.id, reason = "user" })
+    end
+    agy.vt = prompt(gray .. hint .. reset)
+    agy.records[1].state = "blocked"
+    local blocked = run(me, "start", { mode = "discuss", agent = "agy", scope = "storage" })
+    assert(blocked.notice == "suppressed: blocked")
+    run(me, "halt", { id = blocked.id, reason = "user" })
 
     -- Reserve the launch and bind only the returned block.
     blocks = { me }

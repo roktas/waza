@@ -1,5 +1,12 @@
 -- Inspect live Rex blocks. Never infer identity from text in a terminal.
-local clients = { claude = true, codex = true, gemini = true, opencode = true }
+local clients = {
+    antigravity = "antigravity",
+    agy = "antigravity",
+    claude = "claude",
+    codex = "codex",
+    gemini = "gemini",
+    opencode = "opencode",
+}
 local terminal = "com.superlogical.terminal"
 local R = {}
 local function call(method, params)
@@ -16,14 +23,14 @@ local function describe(session, id)
 end
 local function client(p)
     local name = p.name:lower()
-    if clients[name] then return name end
+    if clients[name] then return clients[name] end
     if p.script then
         if name ~= "node" and name ~= "nodejs" then return end
         name = p.script:match("[^/]+$"):lower():gsub("%.js$", "")
     elseif p.invoked_path then
         name = p.invoked_path:match("[^/]+$"):lower()
     end
-    if clients[name] then return name end
+    return clients[name]
 end
 local function inspect(b, session, me)
     if b.creator_name ~= terminal or b.placement ~= "placed" then return end
@@ -74,7 +81,7 @@ local function status(b)
         not root
         or root.id
         or not root.app
-        or root.app:lower() ~= b.agent
+        or clients[root.app:lower()] ~= b.agent
         or not root.owner
         or root.owner.pid ~= b.pid
         or root.owner.name ~= b.name
@@ -108,12 +115,14 @@ local function occupied(records, id, exclude)
 end
 
 function R.select(me, a, records)
-    local target, agent = a.block, a.agent and a.agent:lower()
-    assert(not agent or clients[agent], "Unrecognized client")
+    local target, requested = a.block, a.agent and a.agent:lower()
+    local agent = requested and assert(clients[requested], "Unrecognized client")
+    -- Keep running Gemini CLI sessions discoverable, but reserve and launch Antigravity.
+    if agent == "gemini" then agent = "antigravity" end
     local list = {}
     local function add(block, session)
         local b = inspect(block, session, me)
-        if b and (not agent or b.agent == agent) then
+        if b and (not agent or b.agent == agent or b.agent == requested) then
             b.state, b.eligible = status(b), not occupied(records, b.block_id)
             list[#list + 1] = b
         end
@@ -174,13 +183,14 @@ function R.select(me, a, records)
         end
     end
     if a.choice then assert(target and same(peer, a.choice), "Chosen participant changed. Repeat selection.") end
-    return { result = result, sender = me, candidates = list }, peer
+    return { result = result, sender = me, candidates = list, launch = result == "missing" and agent or nil }, peer
 end
 
+local empty_prompt
 function R.launch(s, scan)
     local me = s.a
     assert(clients[s.launch], "Unknown launch command")
-    local command = rex.exec({ "/usr/bin/which", s.launch })
+    local command = rex.exec({ "/usr/bin/which", s.launch == "antigravity" and "agy" or s.launch })
     assert(command and command.ok, "Launch command unavailable")
     local path = command.stdout:match("^(/[^\n]+)\n?$")
     assert(path, "Cannot identify launch command")
@@ -204,15 +214,49 @@ function R.launch(s, scan)
         assert(current.state == "starting", "Launch stopped")
         local b = describe(me.session_id, id)
         local ok, live = pcall(inspect, b, me.session_id, me)
-        if ok and live and live.agent == s.launch then return live end
+        if ok and live and live.agent == s.launch then
+            -- On startup Antigravity can report idle before it draws the input area.
+            if live.agent == "antigravity" then
+                for _ = 1, 25 do
+                    local state = status(live)
+                    if state == "working" or state == "error" or os.time() + 1 >= s.deadline then break end
+                    if state == "idle" or state == "done" then
+                        local ready, empty = pcall(empty_prompt, live)
+                        if not ready or empty then break end
+                    end
+                    rex.sleep(0.2)
+                    assert(scan().state == "starting", "Launch stopped")
+                end
+            end
+            return live
+        end
         rex.sleep(0.4)
     until os.time() >= s.deadline
     error("Cannot confirm launch")
 end
 
+-- The CLI draws its hint in gray. A draft can have identical text and cursor position.
+local function antigravity_prompt(content, row, size)
+    if row < 2 or row >= size.rows then return false end
+    local lines = {}
+    for line in (content .. "\n"):gmatch("([^\n]*)\n") do
+        lines[#lines + 1] = line:gsub("\r$", "")
+    end
+    if #lines > size.rows then return false end
+    local gray, reset = "\27[0m\27[38;5;8m", "\27[0m"
+    local border = gray .. ("─"):rep(size.columns) .. reset
+    if lines[row - 1] ~= border or lines[row + 1] ~= border then return false end
+    local prompt = "\27[0m\27[38;5;12m>" .. reset .. " " .. gray
+    local suffix = " (shift+tab to cycle)" .. reset
+    local line = lines[row]
+    return line == prompt .. "Auto mode: edits & safe commands auto-approved" .. suffix
+        or line == prompt .. "Plan mode: research & plan only" .. suffix
+        or line == prompt .. "Accept-edits mode: file edits auto-approved" .. suffix
+end
+
 -- Limit recognition to the live cursor row in the current viewport. A draft,
 -- a wrapped line or an unfamiliar layout must never receive a paste.
-local function empty_prompt(b)
+function empty_prompt(b)
     local mode = method(b, "input_mode")
     if mode.echo ~= false or mode.canonical ~= false then return false end
     local paste = false
@@ -220,18 +264,20 @@ local function empty_prompt(b)
         if m.number == 2004 and m.set then paste = true end
     end
     if not paste then return false end
-    local height = method(b, "size").rows
+    local size = method(b, "size")
     local vt = method(b, "format", { format = "vt", extra_cursor = true, trim = true, max_bytes = 200000 })
     if vt.id then return false end
     local row, col = vt.content:match("\27%[(%d+);(%d+)H$")
-    if not row or tonumber(row) < height - 8 or tonumber(col) ~= 3 then return false end
+    if not row or tonumber(col) ~= 3 then return false end
+    if b.agent == "antigravity" then return antigravity_prompt(vt.content, tonumber(row), size) end
+    if tonumber(row) < size.rows - 8 then return false end
     local view = method(b, "format", { format = "text", trim = true, max_bytes = 200000 })
     if view.id then return false end
     local lines = {}
     for line in (view.content .. "\n"):gmatch("([^\n]*)\n") do
         lines[#lines + 1] = line
     end
-    local i = math.max(0, #lines - height) + tonumber(row)
+    local i = math.max(0, #lines - size.rows) + tonumber(row)
     local above, line, below = lines[i - 1] or "", lines[i] or "", lines[i + 1] or ""
     if b.agent == "codex" then
         return above:match("^%s*$") and line:match("^›%s*$") and below:match("^%s*$")

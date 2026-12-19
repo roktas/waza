@@ -134,7 +134,7 @@ local function start()
     local s = { id = S.id(), version = 1, a = me, deadline = deadline }
     local tag
     if selected.result == "missing" then
-        s.launch, s.state = a.agent:lower(), "starting"
+        s.launch, s.state = selected.launch, "starting"
         S.admit(s, tags, drop)
         -- A client can appear between the scan and admission. Never launch over it.
         local observed = R.select(me, a, records)

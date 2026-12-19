@@ -461,6 +461,10 @@ If it cannot identify that block and its foreground process, it stops.
    the client, session, window, block, working directory, foreground PID and program, status, and eligibility. A busy,
    blocked, or already participating instance still counts as a match.
 
+Match `agy` and `antigravity` to Antigravity CLI. A request for `gemini` matches Antigravity CLI and any running
+Gemini CLI. Keep the actual client and foreground process in each binding. For all three names, reserve the same
+Antigravity launch and start `agy` if necessary.
+
 Apply the first matching rule. Selection returns a decision. The relay binds or launches a client after selection.
 
 | Observation                                                                                                     | Decision                                                                |
@@ -499,6 +503,10 @@ apply only to automatic terminal input, including notices for `HELLO` and `STOP`
 | The root or a child reports `blocked`, `error`, or an unknown state.                                                                                                        | Suppress the notice. Leave the message pending.                                       |
 | The root or a child reports `working`.                                                                                                                                      | Wait for receipt or readiness within the deadline. After a change, repeat the checks. |
 | The root reports `idle` or `done` and all children are idle or done.                                                                                                        | Inspect the live prompt.                                                              |
+
+A newly launched Antigravity CLI can report `idle` before it draws the prompt. Allow up to five seconds within
+the launch deadline for the input area to appear. Apply the same binding and readiness checks before delivery.
+Check the cursor, both borders, and the style and text of the mode hint. A draft can contain the same text.
 
 The relay must recognize the client's active input area and confirm it is empty, including wrapped lines. A placeholder,
 an old prompt in scrollback, or a completion event alone is insufficient. Never send input to a shell, editor, approval
