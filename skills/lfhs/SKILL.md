@@ -2,10 +2,10 @@
 name: lfhs
 description: >-
   Local FHS (LFHS) convention for project-local ignored files under `.local/` in a repository root. Use when choosing,
-  configuring, documenting, or cleaning paths for local scripts, build output, language toolchains, packages, coverage,
-  generated docs, local specs, temporary files, or CLI tool outputs (such as `playwright-cli` or Bundler) inside a
-  project, or when the user mentions `lfhs`. Do not activate for `~/.local` home-directory management or ordinary source
-  edits unrelated to `.local/`.
+  configuring, documenting, or cleaning paths for local scripts, build output, language toolchains, `node_modules`,
+  packages, coverage, generated docs, local specs, temporary files, or CLI tool outputs (such as `playwright-cli` or
+  Bundler) inside a project, or when the user mentions `lfhs`. Do not activate for `~/.local` home-directory management
+  or ordinary source edits unrelated to `.local/`.
 ---
 
 # LFHS
@@ -54,9 +54,25 @@ If a command already created a stray default directory (such as `.playwright-cli
 | Tool | Default stray path | Required LFHS override |
 | --- | --- | --- |
 | `playwright-cli` | `.playwright-cli/` | `PLAYWRIGHT_MCP_OUTPUT_DIR="<repo>/.local/tmp/playwright-cli"` |
+| npm | `node_modules/` | Install project dependencies in `.local/var/js/node_modules/`. See [Node.js dependencies](#nodejs-dependencies). |
 | Bundler (`bundle`) | `.bundle/`, `vendor/bundle/` | `BUNDLE_PATH="<repo>/.local/var/ruby"` and `BUNDLE_APP_CONFIG="<repo>/.local/var/ruby"` |
 | `direnv` | `.direnv/` | `direnv_layout_dir="$PWD/.local/var"` in `.envrc` |
 | Build, coverage, and doc tools | `build/`, `dist/`, `pkg/`, `coverage/`, `doc/` | Point build/output flags and config to `.local/var/<lang>/...` |
+
+### Node.js dependencies
+
+Keep the package manifest and lockfile in Git. Use the project's setup command to install dependencies under
+`.local/var/js/`. Do not link `node_modules` back into the source tree.
+
+- **Installation** — For a single npm package, copy both manifests to a temporary directory under `.local/var/js/`.
+  Run `npm ci --no-bin-links` there. Install the resulting `node_modules` in `.local/var/js/` only after success.
+  Remove the temporary directory. A copied manifest above the build output can change ESM package resolution.
+- **Resolution** — Run tools by their installed paths. Configure TypeScript type roots and declaration paths where
+  needed. Node resolves bare ESM imports from the importing file's ancestors. Emit runnable code below
+  `.local/var/js/` or resolve tooling from that location. `NODE_PATH` does not redirect ESM imports.
+- **Verification** — Check setup, compilation, tests, and package consumption with no source-tree `node_modules`
+  directory or symlink. If a workspace or framework requires a different layout, identify the constraint before
+  changing its installation process.
 
 ### Playwright CLI
 
