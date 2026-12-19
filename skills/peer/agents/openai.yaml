@@ -1,0 +1,4 @@
+interface:
+  display_name: "Peer"
+  short_description: "Review, consult, discuss, or hand off work in Rex"
+  default_prompt: "Use $peer to ask Claude to review my latest commit without editing it."

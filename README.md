@@ -7,6 +7,7 @@ Each skill works on its own.
 | --- | --- | --- |
 | [LFHS](skills/lfhs/SKILL.md) | Choose where to put local tools, build output, caches, and working files under `.local/`. | Use LFHS to separate disposable test output from the logs I want to keep. |
 | [Mint](skills/mint/SKILL.md) | Replace Git history with one commit or squash the commits after a release tag. | Use Mint to plan a release that keeps the history through `v0.42.0`. |
+| [Peer](skills/peer/SKILL.md) | Work with another coding agent in a separate Rex terminal. | Ask Claude to review my last commit for data loss. |
 | [Quad](skills/quad/SKILL.md) | Find and maintain review findings, plans, handoffs, specifications, and other project records across sessions. | Use Quad to check the open review findings against the current revision. |
 
 Mint requires an explicit request and your approval of the plan before it rewrites history or deletes releases.
@@ -15,8 +16,36 @@ The [git-mint](skills/mint/scripts/git-mint) script uses Git and Bash. A full re
 Quad uses four-letter codes for project records. For example, `XRAY` tracks review findings,
 `PLAN` orders implementation steps, and `HOFF` helps another agent resume work.
 
-[Peer](doc/spec.md) is a draft protocol for agents that work together through Rex. It has no installable skill yet.
-You can use all Waza skills without Rex.
+## Work with a peer
+
+Install Peer for both clients. Run them in separate [Rex](https://www.superlogical.com/rex/docs) terminals on the same
+host, under the same account, in the same working directory. Start with a request in either terminal. You can use
+ordinary language or name a mode. The suffix sets the role of the agent you ask.
+
+| Request                                      | Mode      | Result                                                                                   |
+| -------------------------------------------- | --------- | ---------------------------------------------------------------------------------------- |
+| Review Claude's patch for data loss.         | `review`  | Your agent assesses Claude's work. A review alone does not permit edits.                 |
+| Ask Claude to review my last commit.         | `review-` | Claude assesses your agent's work.                                                       |
+| Have the agents review each other's patches. | `review=` | Each agent reviews one target in turn.                                                   |
+| Ask Claude which storage design to use.      | `consult` | Claude advises. Your agent decides.                                                      |
+| Discuss the tradeoffs with Claude.           | `discuss` | Both agents seek agreement and report any open decision.                                 |
+| Hand this task to Claude.                    | `handoff` | Your agent sends a HOFF in the exchange. Claude takes over only after confirmed receipt. |
+
+The default is `+` for review, consultation, and handoff. Use `-` to reverse the roles. Discussion always uses `=` for
+equal roles. For example, `$peer handoff- from Claude` asks your agent to take over Claude's task.
+
+Peer recognizes Codex, Claude, Gemini, and OpenCode. It can start a named client once if it finds no match in the
+current Rex session. If several agents qualify, choose one. Both agents must accept the terms before work starts. Use
+dedicated terminals. Peer sends a notice automatically only when it can verify a ready, empty prompt. It recognizes a
+limited set of Codex and Claude prompts. For other layouts, ask the recipient to check Peer status and receive the
+pending message. Use the same procedure after a missed notice or a loss of context.
+
+The [Lua relay](skills/peer/scripts/relay.lua) runs with `rex do`. It uses `/usr/bin/perl` with `Fcntl` and
+`Digest::SHA` for local file operations and Git to resolve `HEAD`. Both terminals must share the same private runtime
+directory. Peer stores up to 64 records of 1 MiB each under `$XDG_RUNTIME_DIR/peer` on Linux or `$TMPDIR/peer` on macOS.
+It removes expired records after their retention period on the next admission. See the [protocol](doc/spec.md) for role,
+recovery, and cleanup rules. Run `rex do tests/relay.lua` from the repository root to test the relay. The other skills
+do not require Rex.
 
 ## Install
 
@@ -48,6 +77,7 @@ To install one skill, run the command for that skill.
 ```sh
 npx skills add roktas/waza --agent codex --project --skill lfhs --yes
 npx skills add roktas/waza --agent codex --project --skill mint --yes
+npx skills add roktas/waza --agent codex --project --skill peer --yes
 npx skills add roktas/waza --agent codex --project --skill quad --yes
 ```
 
